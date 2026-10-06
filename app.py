@@ -15,20 +15,35 @@ soil_image_advisory.py. This file only collects input and renders results.
 Run:  .venv\\Scripts\\python.exe -m streamlit run app.py
 """
 
+import pathlib
+
 import streamlit as st
 
 import app_logic as al
 
 
 # -----------------------------
-# Page configuration
+# Project paths (repo-relative)
+# -----------------------------
+# Resolve logo assets relative to this file so the app works regardless of the
+# current working directory or deployment context.
+PROJECT_ROOT = pathlib.Path(__file__).parent.resolve()
+LOGO_PATH = PROJECT_ROOT / "terralogic_logo.png"
+ICON_PATH = PROJECT_ROOT / "terralogic_icon.png"
+
+
+# -----------------------------
+# Page configuration & branding
 # -----------------------------
 
 st.set_page_config(
     page_title="TerraLogic Advisor",
-    page_icon="🌱",
-    layout="centered",
+    page_icon=str(ICON_PATH),
+    layout="wide",
 )
+
+# Branding: full logo in the sidebar / top bar with the square icon fallback.
+st.logo(image=str(LOGO_PATH), icon_image=str(ICON_PATH))
 
 BOUNDARY_NOTICE = (
     "Image classification identifies visual soil type/morphology. "
