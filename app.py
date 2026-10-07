@@ -42,8 +42,85 @@ st.set_page_config(
     layout="wide",
 )
 
-# Branding: full logo in the sidebar / top bar with the square icon fallback.
-st.logo(image=str(LOGO_PATH), icon_image=str(ICON_PATH))
+
+def render_terralogic_branding():
+    """
+    Render a custom TerraLogic brand header with shield icon and wordmark.
+    The icon is embedded as base64 so it works reliably on Streamlit Cloud.
+    Theme-aware text colors via st.context.theme.type ("light" or "dark").
+    Responsive: on narrow screens, the layout wraps to a vertical stack.
+    """
+    import base64
+
+    # Read and encode the shield icon once
+    with ICON_PATH.open("rb") as f:
+        icon_b64 = base64.b64encode(f.read()).decode()
+
+    # Detect theme at runtime
+    theme = st.context.theme.type  # "light" or "dark"
+    if theme == "dark":
+        primary_color = "#ffffff"
+        subtitle_color = "#b0b0b0"
+    else:
+        primary_color = "#1a1a1a"
+        subtitle_color = "#4a4a4a"
+
+    html = """
+    <div class="terralogic-branding" style="
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 0.5rem;
+        padding: 0;
+    ">
+        <img src="data:image/png;base64,{icon_b64}"
+             alt="TerraLogic"
+             style="
+                 height: 56px;
+                 width: auto;
+                 flex-shrink: 0;
+             ">
+        <div class="wordmark" style="display: flex; flex-direction: column; line-height: 1.1;">
+            <span style="
+                font-size: 1.8rem;
+                font-weight: 700;
+                letter-spacing: 0.04em;
+                color: {primary_color};
+            ">TERRALOGIC</span>
+            <span style="
+                font-size: 0.85rem;
+                font-weight: 400;
+                letter-spacing: 0.08em;
+                text-transform: uppercase;
+                color: {subtitle_color};
+                margin-top: 2px;
+            >AI SOIL ANALYZER & HEALTH CHECKER</span>
+        </div>
+    </div>
+
+    <style>
+    /* Responsiveness: on screens narrower than 600px, switch to vertical layout */
+    @media (max-width: 600px) {{
+        .terralogic-branding {{
+            flex-direction: column !important;
+            align-items: center !important;
+        }}
+        .terralogic-branding .wordmark {{
+            text-align: center;
+            margin-top: 0.5rem;
+        }}
+    }}
+    </style>
+    """.format(
+        icon_b64=icon_b64,
+        primary_color=primary_color,
+        subtitle_color=subtitle_color,
+    )
+    st.markdown(html, unsafe_allow_html=True)
+
+
+# Call the branding once after page config
+render_terralogic_branding()
 
 BOUNDARY_NOTICE = (
     "Image classification identifies visual soil type/morphology. "
