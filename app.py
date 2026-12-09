@@ -493,6 +493,170 @@ if numeric_ready and image_ready:
     render_combined_guidance(guidance)
 
 
+import soil_image_advisory as sia
+_gsa = sia.get_soil_type_advisory
+
+
+def _normalize_lookup_query(query):
+    return query.strip().lower().replace("_", " ").replace("-", " ")
+
+
+def _match_soil_types(q):
+    # exact first
+    exact = [s for s in sia.SOIL_CLASSES if s.lower() == q]
+    if exact:
+        return exact, "exact"
+    partial = [s for s in sia.SOIL_CLASSES if q in s.lower() or s.lower() in q]
+    return partial, "partial"
+
+
+def _match_crops(q):
+    crops = al.get_supported_crops()
+    norm = {al._normalize_crop_key(c): c for c in crops}
+    # exact
+    if al._normalize_crop_key(q) in norm:
+        return [norm[al._normalize_crop_key(q)]], "exact"
+    # normalized partial
+    partial = []
+    nq = al._normalize_crop_key(q)
+    for key, c in norm.items():
+        if nq in key or key in nq:
+            partial.append(c)
+    return partial, "partial"
+
+
+def render_reverse_lookup():
+    st.markdown("### Crop & Soil Reverse Lookup")
+    st.write(
+        "Search for a crop (e.g. Apple, Maize, Rice, Cotton) or a soil type "
+        "(e.g. Alluvial, Black, Clay, Red)."
+    )
+
+    with st.form("reverse_lookup_form"):
+        query = st.text_input(
+            "Enter a crop name or soil type",
+            key="reverse_lookup_query",
+            placeholder="e.g. Alluvial, rice, apple, Red",
+        )
+        submitted = st.form_submit_button("Search", type="primary")
+
+    if submitted:
+        st.session_state.reverse_lookup_result = query.strip()
+
+    stored = st.session_state.get("reverse_lookup_result")
+    if not stored:
+        return
+
+    q_raw = stored
+    if not q_raw.strip():
+        st.info("Please enter a search term.")
+        return
+
+    q = _normalize_lookup_query(q_raw)
+
+    soil_matches, soil_kind = _match_soil_types(q)
+    crop_matches, crop_kind = _match_crops(q_raw)
+
+    # Exact soil match takes priority over crops (so "Red" -> Red soil)
+    if soil_kind == "exact":
+        soil = soil_matches[0]
+        try:
+            adv = _gsa(soil)
+        except ValueError as exc:
+            st.error(str(exc))
+            return
+        st.success(f"Soil type: {soil}")
+        st.markdown("**Description**")
+        st.write(adv.get("description", ""))
+        st.markdown("**Characteristics**")
+        for c in adv.get("characteristics", []):
+            st.markdown(f"- {c}")
+        st.markdown("**Suitable crops**")
+        st.write(", ".join(adv.get("suitable_crops", [])))
+        st.markdown("**Management tips**")
+        for t in adv.get("management_tips", []):
+            st.markdown(f"- {t}")
+        if adv.get("caution"):
+            st.caption(adv["caution"])
+        return
+
+    if crop_kind == "exact":
+        result = al.lookup_crop_details(q_raw)
+        if result.get("status") != "success":
+            st.error(result.get("error") or "Lookup failed.")
+            st.info("Supported crops: " + ", ".join(c.title() for c in al.get_supported_crops()))
+            return
+        st.success(f"Crop: {result['display_name']}")
+        st.markdown("### Crop overview")
+        st.write(f"**Growing season:** {result.get('growing_season')}")
+        st.write(f"**Soil preferences:** {result.get('soil_preferences')}")
+        st.write(f"**Suitable soil types:** {', '.join(result.get('suitable_soil_types', []))}")
+        st.markdown("### Dataset-based soil and climate conditions")
+        st.caption(
+            "Statistics calculated from the crop's records in Crop_recommendation.csv. "
+            "These are observed ranges in the model's training dataset, NOT guaranteed "
+            "universal agricultural requirements or fertilizer prescriptions."
+        )
+        nr = result.get("nutrient_requirements") or {}
+        cr = result.get("climate_requirements") or {}
+        rows = []
+        for key, label in [("N","Nitrogen (N)"),("P","Phosphorus (P)"),("K","Potassium (K)"),("ph","pH")]:
+            e = nr.get(key, {})
+            rows.append({"Feature": label, "Min": e.get("min"), "Mean": e.get("mean"), "Max": e.get("max"), "Unit": e.get("unit")})
+        for key, label in [("temperature","Temperature"),("humidity","Humidity"),("rainfall","Rainfall")]:
+            e = cr.get(key, {})
+            rows.append({"Feature": label, "Min": e.get("min"), "Mean": e.get("mean"), "Max": e.get("max"), "Unit": e.get("unit")})
+        st.dataframe(rows, width="stretch", hide_index=True)
+        st.metric("Dataset sample count", result.get("dataset_sample_count"))
+        st.markdown("### Suitable soil details")
+        for sd in result.get("soil_details", []):
+            with st.expander(sd["soil_type"]):
+                st.write(sd.get("description", ""))
+                for ch in sd.get("characteristics", []):
+                    st.markdown(f"- {ch}")
+        st.markdown("### Management guidance")
+        for t in result.get("management_tips", []):
+            st.markdown(f"- {t}")
+        if result.get("data_source_note"):
+            st.info(result["data_source_note"])
+        if result.get("caution"):
+            st.caption(result["caution"])
+        return
+
+    # Partial / ambiguous handling
+    suggestions = []
+    if soil_kind == "partial" and soil_matches:
+        suggestions += [("soil", s) for s in soil_matches]
+    if crop_kind == "partial" and crop_matches:
+        suggestions += [("crop", c) for c in crop_matches]
+
+    if suggestions:
+        st.warning("No exact match. Select a suggestion:")
+        labels = [f"{kind.title()}: {name}" for kind, name in suggestions]
+        choice = st.selectbox("Suggestions", labels, key="reverse_lookup_suggestion")
+        if st.button("Use suggestion"):
+            sel = suggestions[labels.index(choice)]
+            st.session_state.reverse_lookup_result = sel[1]
+            st.rerun()
+        return
+
+    # Nothing matches
+    st.warning(f"No match found for '{q_raw}'.")
+    st.info("Supported soil types: " + ", ".join(sia.SOIL_CLASSES))
+    st.info("Supported crops: " + ", ".join(c.title() for c in al.get_supported_crops()))
+
+
+# -----------------------------
+# Section 4 — Crop & Soil Lookup
+# -----------------------------
+
+if "reverse_lookup_result" not in st.session_state:
+    st.session_state.reverse_lookup_result = None
+
+st.divider()
+st.header("4. Crop & Soil Reverse Lookup")
+render_reverse_lookup()
+
 # -----------------------------
 # Footer
 # -----------------------------
