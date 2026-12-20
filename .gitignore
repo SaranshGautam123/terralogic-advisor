@@ -31,6 +31,11 @@ logs/
 # GSD / agent planning state
 .planning/
 
+# Local agent and editor tooling
+.agent/
+.kilo/
+.vscode/
+
 # Antigravity / Gemini local state
 .gemini/
 
